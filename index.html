@@ -1,0 +1,281 @@
+<html>
+<head><meta charset="utf-8"/>
+<title>Числа‑вампиры (с r)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+  body{font-family:system-ui,Segoe UI,Roboto,Arial;padding:18px;background:#e8eafc;color:#111}
+  h1{margin:0 0 .2rem}
+  p.desc{margin:0 0 1rem;color:#334}
+  .panel{background:#fff;border:none;padding:12px;border-radius:8px;margin-bottom:12px}
+  label{display:block;margin:.4rem 0;font-weight:600}
+  input[type="text"], input[type="number"]{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #ccd;border-radius:6px}
+  button{margin-top:.5rem;padding:.5rem .8rem;border-radius:6px;border:none;background:#eef}
+  pre, table{background:#f7f9fc;padding:8px;border-radius:6px;overflow:auto}
+  .muted{color:#556;font-size:.95rem}
+  .small{font-size:.9rem;color:#334}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:.35rem .5rem;border-bottom:1px solid #eef;font-family:monospace;text-align:left}
+</style></head>
+<body><h1>Числа‑вампиры</h1>
+  <p class="desc">Это числа, равные произведению своих «клыков»</p> <p> Подробнее: <a href="https://m.vk.com/@mathhedgehog-VampireNumber" target="_blank" rel="noopener">https://m.vk.com/@mathhedgehog-VampireNumber</a></p><p>
+  <a href="https://ru.m.wikipedia.org/wiki/Число-вампир" target="_blank" rel="noopener">https://ru.m.wikipedia.org/wiki/Число-вампир</a></p>
+
+  <div class="panel" id="checkPanel">
+    <h2>Проверка на 🦇</h2>
+    <label>Введите четнозначное число
+      <input id="inputV" type="text" placeholder="например, 1260 или 6880">
+    </label>
+    <div class="small muted">— получите все разложения на клыки (если они есть)</div>
+    <button id="btnCheck">Проверить</button>
+    <div id="resultCheck" style="margin-top:.6rem"></div>
+  </div>
+
+  <div class="panel" id="countPanel">
+    <h2>Количество 🦇🦇🦇</h2>
+    <label>Верхняя граница
+      <input id="inputK" type="number" placeholder="например, 9999" min="0">
+    </label>
+    <label>Сколько цифр у вампира?
+      <input id="inputR" type="number" placeholder="какое-нибудь четное число" min="2" step="2">
+    </label>
+    
+    <button id="btnCount">Посчитать</button>
+    <div id="resultCount" style="margin-top:.6rem"></div>
+  </div>
+
+  <div class="panel" id="listPanel">
+    <h2>Несколько первых 🦇</h2>
+    <label>Сколько вампиров нужно?
+      <input id="inputN" type="number" placeholder="не более 1000" min="1">
+    </label>
+    
+    <button id="btnList">Вывести</button>
+    <div id="resultList" style="margin-top:.6rem"></div>
+  </div>
+
+<script>
+/* Утилиты и поиск клыков как раньше, с фильтрами (mod 9, не оба нуля у концов) */
+const el = id => document.getElementById(id);
+
+function digitsCountStr(s){
+  const cnt = new Array(10).fill(0);
+  for(const ch of s) if(/\d/.test(ch)) cnt[+ch]++;
+  return cnt;
+}
+function arraysEqual(a,b){
+  if(a.length!==b.length) return false;
+  for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return false;
+  return true;
+}
+function endsWithZeroBI(bi){ return bi % 10n === 0n; }
+function bigIntSqrt(value){
+  if(value < 0n) throw 'sqrt negative';
+  if(value < 2n) return value;
+  let small = 1n, big = value;
+  while(small <= big){
+    const mid = (small + big) >> 1n;
+    const sq = mid * mid;
+    if(sq === value) return mid;
+    if(sq < value) small = mid + 1n;
+    else big = mid - 1n;
+  }
+  return small - 1n;
+}
+
+// Находит все разложения (клыки) для V (как BigInt или строка)
+function findFangsForV(V){
+  if(typeof V === 'string') V = BigInt(V);
+  if(V <= 0n) return [];
+  const s = V.toString();
+  const len = s.length;
+  if(len % 2 !== 0) return [];
+  const n = len/2;
+  const low = 10n ** BigInt(n-1);
+  const high = 10n ** BigInt(n) - 1n;
+  const result = [];
+  const digitsV = digitsCountStr(s);
+  const sqrtV = bigIntSqrt(V);
+  for(let x = low; x <= high && x <= sqrtV; x++){
+    if(V % x !== 0n) continue;
+    const y = V / x;
+    if(y < low || y > high) continue;
+    if(endsWithZeroBI(x) && endsWithZeroBI(y)) continue;
+    const digXY = digitsCountStr(x.toString() + y.toString());
+    if(arraysEqual(digitsV, digXY)){
+      const xs = x.toString(), ys = y.tostring;
+      // хранить упорядоченно
+      if(x <= y) result.push({x: x.toString(), y: y.toString()});
+      else result.push({x: y.toString(), y: x.toString()});
+    }
+  }
+  // Уникализировать
+  const uniq = []; const seen = new Set();
+  for(const p of result){ const key = p.x+'|'+p.y; if(!seen.has(key)){ seen.add(key); uniq.push(p); } }
+  return uniq;
+}
+
+// Проверка одного V (UI)
+el('btnCheck').addEventListener('click', ()=>{
+  const raw = el('inputV').value.trim();
+  if(!/^\d+$/.test(raw)){ el('resultCheck').innerHTML = `<div class="muted">Введите число</div>`; return; }
+  const s = raw.replace(/^0+/, '') || '0';
+  if(s.length % 2 !== 0){ el('resultCheck').innerHTML = `<div class="muted">Только четное количество цифр</div>`; return; }
+  const V = BigInt(s);
+  // используем оптимизированную проверку (перебор делителей)
+  const fangs = findFangsForV(V);
+  if(fangs.length === 0){
+    el('resultCheck').innerHTML = `<div><span style="color:#b33">Это не вампир</span></div>`;
+  } else {
+    // сортируем пары по (x,y)
+    fangs.sort((A,B)=> (BigInt(A.x) - BigInt(B.x) !== 0n) ? Number(BigInt(A.x)-BigInt(B.x)) : Number(BigInt(A.y)-BigInt(B.y)) );
+    const rows = fangs.map(p=>`<tr><td>${p.x}</td><td>×</td><td>${p.y}</td><td>=</td><td>${(BigInt(p.x)*BigInt(p.y)).toString()}</td></tr>`).join('');
+    el('resultCheck').innerHTML = `<div>Да, это вампир:</div>
+      <table><thead><tr><th>I клык</th><th></th><th>II клык</th><th></th><th>Произв.</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+});
+
+// ------------------ Улучшённый второй пункт: k и r ------------------
+el('btnCount').addEventListener('click', async ()=>{
+  const rawK = el('inputK').value.trim();
+  const rawR = el('inputR').value.trim();
+  if(rawK === '' || rawR === ''){ el('resultCount').innerHTML = `<div class="muted">Заполните поля</div>`; return; }
+  let k;
+  try{ k = BigInt(rawK); } catch(e){ el('resultCount').innerHTML = `<div class="muted">Неправильный формат k.</div>`; return; }
+  let r = parseInt(rawR, 10);
+  if(isNaN(r) || r <= 0 || r % 2 !== 0){ el('resultCount').innerHTML = `<div class="muted">Второе число должно быть чётным натуральным</div>`; return; }
+  if(k < 0n){ el('resultCount').innerHTML = `<div class="muted">Первое число должно быть натуральным</div>`; return; }
+
+  // Практические ограничения
+  if(r > 12){ el('resultCount').innerHTML = `<div class="muted">r слишком велико для браузерного перебора (рекомендуется r ≤ 12).</div>`; return; }
+
+  el('resultCount').innerHTML = `<div class="muted">Выполняется подсчёт вампиров длины r=${r} (V ≤ ${k.toString()}) …</div>`;
+
+  const n = r / 2;
+  const xMin = 10n ** BigInt(n-1);
+  const xMax = 10n ** BigInt(n) - 1n;
+
+  // лимиты безопасности
+  const MAX_PAIRS = 10_000_000;
+  const MAX_TIME_MS = 45_000;
+  let pairsTested = 0;
+  let count = 0;
+  const tStart = performance.now();
+
+  // вспомогательная функция для мод9 фильтра
+  function mod9ok(x,y){
+    const xm = Number(x % 9n), ym = Number(y % 9n);
+    const t = (xm * ym - xm - ym) % 9;
+    return (((t % 9) + 9) % 9) === 0;
+  }
+
+  // Для эффективной проверки совпадения цифр: будем сравнивать массивы цифр
+  function digitsMatch(xStr, yStr, vStr){
+    const a = digitsCountStr(vStr);
+    const b = digitsCountStr(xStr + yStr);
+    return arraysEqual(a,b);
+  }
+
+  // Перебираем пары (X,Y) с X<=Y, рано прерываем по V>k; проверяем, что V имеет ровно r цифр
+  outer:
+  for(let x = xMin; x <= xMax; x++){
+    // если x*x > k, то для этого x все y >= x дают v >= x*x > k — можно прервать цикл (дальше x увеличит x*x ещё больше)
+    if(x * x > k) break;
+    const xMod9 = Number(x % 9n);
+    for(let y = x; y <= xMax; y++){
+      const v = x * y;
+      if(v > k) break; // последующие y только больше
+      pairsTested++;
+      if(pairsTested > MAX_PAIRS){
+        el('resultCount').innerHTML = `<div class="muted">Превышен лимит пар (${MAX_PAIRS}). Попробуйте уменьшить k или r.</div>`;
+        break outer;
+      }
+      if(performance.now() - tStart > MAX_TIME_MS){
+        el('resultCount').innerHTML = `<div class="muted">Превышено время расчёта (~${Math.round(MAX_TIME_MS/1000)}с). Попробуйте уменьшить k или r.</div>`;
+        break outer;
+      }
+      // оба не должны оканчиваться нулём
+      if(endsWithZeroBI(x) && endsWithZeroBI(y)) continue;
+      // mod9 фильтр
+      const yMod9 = Number(y % 9n);
+      const test9 = (xMod9 * yMod9 - xMod9 - yMod9) % 9;
+      if(((test9 % 9) + 9) % 9 !== 0) continue;
+      // проверяем, что v имеет ровно r цифр
+      const vStr = v.toString();
+      if(vStr.length !== r) continue;
+      // сравниваем мульти-множества цифр
+      if(digitsMatch(x.toString(), y.toString(), vStr)) count++;
+      // отдаём управление event loop время от времени
+      if(pairsTested % 5000 === 0) await new Promise(r=>setTimeout(r,0));
+    }
+  }
+
+  el('resultCount').innerHTML = `<div>Всего: <b>${count}</b> <p>Разные клыки — разные 🦇</p></div>`;
+});
+
+// ------------------ Третий пункт: первые n вампиров (сортировка) ------------------
+
+// ------------------ Третий пункт: первые n вампиров (оптимизированная версия) ------------------
+el('btnList').addEventListener('click', async ()=>{
+  const raw = el('inputN').value.trim();
+  if(raw === ''){ el('resultList').innerHTML = `<div class="muted">Введите число</div>`; return; }
+  const nReq = parseInt(raw, 10);
+  if(isNaN(nReq) || nReq <= 0){ el('resultList').innerHTML = `<div class="muted">Число должно быть натуральным </div>`; return; }
+  if(nReq > 1000){ el('resultList').innerHTML = `<div class="muted">Пожалуйста, укажите n ≤ 1000</div>`; return; }
+
+  el('resultList').innerHTML = `<div class="muted">Ищем первые ${nReq} вампиров …</div>`;
+
+  const foundMap = new Map();
+  const MAX_TIME_MS = 60_000;
+  const tStart = performance.now();
+
+  // Вспомогательная функция для mod9 фильтра
+  const mod9ok = (x, y) => (((Number(x % 9n) * Number(y % 9n) - Number(x % 9n) - Number(y % 9n)) % 9 + 9) % 9) === 0;
+
+  // Оптимизация: перебираем только x, а y находим как V/x, и проверяем сразу
+  for(let len = 2; len <= 18; len += 2){
+    const nHalf = len/2;
+    const xMin = 10n ** BigInt(nHalf-1);
+    const xMax = 10n ** BigInt(nHalf) - 1n;
+    for(let x = xMin; x <= xMax; x++){
+      if(performance.now() - tStart > MAX_TIME_MS){
+        el('resultList').innerHTML = `<div class="muted">Превышено время поиска.</div>`;
+        return;
+      }
+      for(let y = x; y <= xMax; y++){
+        const v = x * y;
+        const vStr = v.toString();
+        if(vStr.length !== len){
+          if(vStr.length > len) break; // дальше только больше
+          continue;
+        }
+        if(endsWithZeroBI(x) && endsWithZeroBI(y)) continue;
+        if(!mod9ok(x, y)) continue;
+        // Сравнение цифр — быстрая проверка через заранее посчитанные частоты
+        const vDigits = digitsCountStr(vStr);
+        const xyDigits = digitsCountStr(x.toString() + y.toString());
+        if(!arraysEqual(vDigits, xyDigits)) continue;
+        if(!foundMap.has(vStr)) foundMap.set(vStr, []);
+        foundMap.get(vStr).push(x <= y ? {x:x.toString(), y:y.toString()} : {x:y.toString(), y:x.toString()});
+      }
+    }
+    if(foundMap.size >= nReq * 3) break; // достаточно кандидатов
+  }
+
+  if(foundMap.size === 0){ el('resultList').innerHTML = `<div class="muted">Не найдено вампиров.</div>`; return; }
+
+  // Сортировка по значению
+  const keysSorted = Array.from(foundMap.keys()).sort((A,B)=> (A.length!==B.length ? A.length-B.length : (A<B?-1:A>B?1:0)));
+  const taken = keysSorted.slice(0, nReq);
+  let html = `<div>По возрастанию:</div><table><thead><tr><th>#</th><th>🦇</th><th>Клыки</th></tr></thead><tbody>`;
+  for(let i=0; i<taken.length; i++){
+    const v = taken[i];
+    const pairs = foundMap.get(v);
+    pairs.sort((A,B)=> (BigInt(A.x)-BigInt(B.x) !== 0n) ? Number(BigInt(A.x)-BigInt(B.x)) : Number(BigInt(A.y)-BigInt(B.y)));
+    html += `<tr><td>${i+1}</td><td>${v}</td><td>${pairs.map(p=>`${p.x}×${p.y}`).join(', ')}</td></tr>`;
+  }
+  html += `</tbody></table>`;
+  el('resultList').innerHTML = html;
+});
+</script>
+</body>
+</html>
